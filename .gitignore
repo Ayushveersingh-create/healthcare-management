@@ -1,0 +1,21 @@
+# Build outputs
+target/
+java-backend/target/
+*.jar
+*.class
+
+# SQLite transient WAL/SHM lock files
+*.db-wal
+*.db-shm
+
+# Environment & secrets
+.env
+
+# IDE & editor files
+.vscode/
+.idea/
+*.iml
+
+# Python
+__pycache__/
+*.py[cod]

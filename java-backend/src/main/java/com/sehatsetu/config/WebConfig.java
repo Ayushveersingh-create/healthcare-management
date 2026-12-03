@@ -1,5 +1,6 @@
 package com.sehatsetu.config;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -10,14 +11,26 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.resource.PathResourceResolver;
 
 import java.io.IOException;
+import java.util.Arrays;
 
+/**
+ * Web MVC configuration for CORS origins (externalized via properties) and static SPA serving.
+ */
 @Configuration
 public class WebConfig implements WebMvcConfigurer {
 
+    @Value("${sehatsetu.cors.allowed-origins:http://localhost:*,http://127.0.0.1:*}")
+    private String allowedOriginsConfig;
+
     @Override
     public void addCorsMappings(@NonNull CorsRegistry registry) {
+        String[] origins = Arrays.stream(allowedOriginsConfig.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toArray(String[]::new);
+
         registry.addMapping("/**")
-                .allowedOriginPatterns("*")
+                .allowedOriginPatterns(origins)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
                 .allowedHeaders("*");
     }
@@ -34,7 +47,6 @@ public class WebConfig implements WebMvcConfigurer {
                     protected Resource getResource(@NonNull String resourcePath, @NonNull Resource location) throws IOException {
                         Resource requestedResource = location.createRelative(resourcePath);
 
-                        // If the requested resource exists and is readable, serve it
                         if (requestedResource.exists() && requestedResource.isReadable()) {
                             return requestedResource;
                         }

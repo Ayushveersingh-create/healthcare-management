@@ -52,6 +52,29 @@ class AdminControllerTest {
     }
 
     @Test
+    @DisplayName("GET /api/admin/settings - without admin token returns 403")
+    void testGetSettingsRequiresAdmin() throws Exception {
+        mockMvc.perform(get("/api/admin/settings"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /api/admin/settings - plain user token returns 403")
+    void testGetSettingsRejectsUserToken() throws Exception {
+        mockMvc.perform(get("/api/admin/settings")
+                        .header("Authorization", "Bearer " + getPatientToken()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("GET /api/admin/settings - admin token succeeds")
+    void testGetSettingsAdminOk() throws Exception {
+        mockMvc.perform(get("/api/admin/settings")
+                        .header("Authorization", "Bearer " + getAdminToken()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("GET /api/admin/kpis - Admin access succeeds; Non-admin access returns 403")
     void testGetKPIs() throws Exception {
         String adminToken = getAdminToken();
@@ -146,11 +169,14 @@ class AdminControllerTest {
     }
 
     @Test
-    @DisplayName("GET /api/admin/settings - Public system configuration parameters")
-    void testGetSettings() throws Exception {
-        mockMvc.perform(get("/api/admin/settings"))
+    @DisplayName("GET /api/admin/users?role=DOCTOR - Filters users by role")
+    void testFilterUsersByRole() throws Exception {
+        mockMvc.perform(get("/api/admin/users")
+                        .param("role", "DOCTOR")
+                        .header("Authorization", "Bearer " + getAdminToken()))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.settings", isA(Map.class)));
+                .andExpect(jsonPath("$.users", isA(List.class)))
+                .andExpect(jsonPath("$.users[0].role", is("DOCTOR")));
     }
 
     @Test

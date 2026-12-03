@@ -46,7 +46,7 @@ async def run_async_tests():
         # 2. Authentication, RBAC & Demo Logins
         print("\n[TEST 2] Testing Authentication & RBAC...", flush=True)
         # Patient demo login
-        res = await client.post("/api/auth/demo-login", json={"role": "PATIENT"})
+        res = await client.post("/api/auth/demo-login", json={"role": "PATIENT", "password": "Patient@123"})
         assert res.status_code == 200
         pat_token = res.json()["access_token"]
         pat_headers = {"Authorization": f"Bearer {pat_token}"}
@@ -250,8 +250,22 @@ async def run_async_tests():
         assert res_settings.status_code == 200
         print("  -> Admin platform settings update verified.", flush=True)
 
+        # 11. JDBC Health & Appointment Reminder System
+        print("\n[TEST 11] Testing JDBC Health & Appointment Reminder System...", flush=True)
+        res_health = await client.get("/api/health")
+        assert res_health.status_code == 200
+        health = res_health.json()
+        assert health["status"] == "UP" and "SQLite" in health["database"]
+        print(f"  -> JDBC SQLite connectivity verified: {health['database']} {health['version']}", flush=True)
+
+        res_rems = await client.get("/api/reminders/my", headers=pat_headers)
+        assert res_rems.status_code == 200
+        rem_data = res_rems.json()
+        assert rem_data["success"] is True
+        print(f"  -> Appointment reminders verified ({rem_data['count']} upcoming reminders).", flush=True)
+
     print("\n" + "=" * 65, flush=True)
-    print("  [SUCCESS] ALL 10 INTEGRATION TEST SUITES PASSED FLAWLESSLY!", flush=True)
+    print("  [SUCCESS] ALL 11 INTEGRATION TEST SUITES PASSED FLAWLESSLY!", flush=True)
     print("=" * 65, flush=True)
 
 if __name__ == "__main__":

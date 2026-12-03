@@ -31,9 +31,21 @@ class AuthControllerTest {
     private ObjectMapper objectMapper;
 
     @Test
-    @DisplayName("POST /api/auth/demo-login - Patient demo login without password succeeds")
-    void testPatientDemoLogin() throws Exception {
+    @DisplayName("POST /api/auth/demo-login - Patient demo login without password is rejected (401)")
+    void testPatientDemoLoginRequiresPassword() throws Exception {
         Map<String, String> body = Map.of("role", "PATIENT");
+
+        mockMvc.perform(post("/api/auth/demo-login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(body)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.detail", containsString("Password required")));
+    }
+
+    @Test
+    @DisplayName("POST /api/auth/demo-login - Patient demo login with correct password succeeds")
+    void testPatientDemoLoginSuccess() throws Exception {
+        Map<String, String> body = Map.of("role", "PATIENT", "password", "Patient@123");
 
         mockMvc.perform(post("/api/auth/demo-login")
                         .contentType(MediaType.APPLICATION_JSON)

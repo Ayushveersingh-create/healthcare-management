@@ -324,13 +324,23 @@ async function loadDoctorAppointments(filter = "all") {
         <td class="p-3.5">${a.consultation_type}</td>
         <td class="p-3.5 max-w-xs truncate" title="${a.reason_for_visit}">${a.reason_for_visit}</td>
         <td class="p-3.5">
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-            a.status === 'Confirmed' ? 'badge-confirmed' :
-            (a.status === 'Completed' ? 'badge-completed' :
-            (a.status === 'Cancelled' ? 'badge-cancelled' : 'badge-requested'))
-          }">
-            ${a.status}
-          </span>
+          <div class="flex flex-col gap-1 items-start">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+              a.status === 'Confirmed' ? 'badge-confirmed' :
+              (a.status === 'Completed' ? 'badge-completed' :
+              (a.status === 'Cancelled' ? 'badge-cancelled' : 'badge-requested'))
+            }">
+              ${esc(a.status)}
+            </span>
+            ${a.status === 'Confirmed' && a.reminder_status ? `
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                a.reminder_confirmation === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-800' :
+                (a.reminder_status === 'SENT' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600')
+              }">
+                🔔 ${a.reminder_confirmation === 'CONFIRMED' ? 'Confirmed' : (a.reminder_status === 'SENT' ? 'Reminded' : 'Pending')}
+              </span>
+            ` : ''}
+          </div>
         </td>
         <td class="p-3.5 text-right space-x-1.5 whitespace-nowrap">
           ${a.status === 'Requested' ? `
@@ -339,7 +349,10 @@ async function loadDoctorAppointments(filter = "all") {
           ` : ''}
 
           ${a.status === 'Confirmed' ? `
-            <button onclick="openConsultationNotesModal(${a.id}, ${a.patient_id}, '${a.patient_name}', '${a.reason_for_visit}')" class="px-2.5 py-1 bg-teal-800 text-white font-semibold rounded hover:bg-teal-700 transition">
+            <button onclick="sendDoctorReminder(${a.id})" class="px-2.5 py-1 bg-amber-50 text-amber-800 font-semibold rounded hover:bg-amber-100 transition" title="Send appointment reminder notification to patient">
+              🔔 Remind
+            </button>
+            <button onclick="openConsultationNotesModal(${a.id}, ${a.patient_id}, '${aq(a.patient_name)}', '${aq(a.reason_for_visit)}')" class="px-2.5 py-1 bg-teal-800 text-white font-semibold rounded hover:bg-teal-700 transition">
               Add Notes / Complete
             </button>
             <button onclick="updateDoctorAppointmentStatus(${a.id}, 'No Show')" class="px-2 py-1 text-slate-600 hover:bg-slate-100 rounded transition" title="Mark No Show">
@@ -368,6 +381,26 @@ async function updateDoctorAppointmentStatus(appointmentId, newStatus) {
       body: JSON.stringify({ status: newStatus })
     });
     showToast(`Appointment status updated to '${newStatus}'.`, "success");
+    loadDoctorAppointments();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function sendDoctorReminder(appointmentId) {
+  try {
+    const res = await apiCall(`/api/reminders/send/${appointmentId}`, { method: "POST" });
+    showToast(res.message || "Reminder sent to patient!", "success");
+    loadDoctorAppointments();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function dispatchDueReminders() {
+  try {
+    const res = await apiCall("/api/reminders/dispatch-due", { method: "POST" });
+    showToast(res.message || "Due reminders dispatched.", "success");
     loadDoctorAppointments();
   } catch (err) {
     showToast(err.message, "error");
@@ -629,7 +662,7 @@ async function loadDoctorFeedback() {
 
   try {
     const res = await apiCall("/api/feedback");
-    const reviews = res.feedback || [];
+    const reviews = res.reviews || res.feedback || [];
 
     if (reviews.length === 0) {
       container.innerHTML = `<p class="p-6 text-center text-xs text-slate-400">No patient reviews received yet.</p>`;
@@ -639,12 +672,12 @@ async function loadDoctorFeedback() {
     container.innerHTML = reviews.map(r => `
       <div class="p-4 rounded-xl bg-white border border-slate-200/90 shadow-sm">
         <div class="flex items-center justify-between text-xs">
-          <span class="font-bold text-slate-800">${r.patient_name}</span>
-          <span class="text-amber-500 font-bold text-sm">★ ${r.rating}.0</span>
+          <span class="font-bold text-slate-800">${esc(r.patient_name)}</span>
+          <span class="text-amber-500 font-bold text-sm">★ ${esc(r.rating)}.0</span>
         </div>
-        <p class="text-xs text-slate-600 mt-2 leading-relaxed">"${r.comment || 'Patient consultation completed successfully.'}"</p>
+        <p class="text-xs text-slate-600 mt-2 leading-relaxed">"${esc(r.comment || 'Patient consultation completed successfully.')}"</p>
         <div class="mt-3 text-[10px] text-slate-400">
-          Ref: #${r.reference_id} • Date: ${formatDateIST(r.appointment_date)}
+          Ref: #${esc(r.reference_id || r.appointment_id)} • Date: ${formatDateIST(r.appointment_date)}
         </div>
       </div>
     `).join("");

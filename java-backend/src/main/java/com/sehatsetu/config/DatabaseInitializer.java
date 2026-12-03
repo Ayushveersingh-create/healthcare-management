@@ -245,6 +245,25 @@ public class DatabaseInitializer implements CommandLineRunner {
             );
         """);
 
+        jdbcTemplate.execute("""
+            CREATE TABLE IF NOT EXISTS appointment_reminders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                appointment_id INTEGER UNIQUE NOT NULL,
+                patient_id INTEGER NOT NULL,
+                reminder_type TEXT CHECK(reminder_type IN ('24H_BEFORE', '2H_BEFORE', 'MANUAL', 'FOLLOW_UP')) DEFAULT '24H_BEFORE',
+                channel TEXT CHECK(channel IN ('IN_APP', 'EMAIL', 'SMS')) DEFAULT 'IN_APP',
+                scheduled_for TEXT NOT NULL,
+                sent_at TIMESTAMP,
+                status TEXT CHECK(status IN ('PENDING', 'SENT', 'CONFIRMED', 'DISMISSED')) DEFAULT 'PENDING',
+                patient_confirmation TEXT CHECK(patient_confirmation IN ('UNCONFIRMED', 'CONFIRMED', 'RESCHEDULE_REQUESTED')) DEFAULT 'UNCONFIRMED',
+                message TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (appointment_id) REFERENCES appointments(id) ON DELETE CASCADE,
+                FOREIGN KEY (patient_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+        """);
+
         // Seed Demo Users if empty or missing
         Integer patientCount = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM users WHERE email = 'aarav.singh@gmail.com'", Integer.class);
         if (patientCount == null || patientCount == 0) {
@@ -252,6 +271,7 @@ public class DatabaseInitializer implements CommandLineRunner {
         } else {
             seedSpecialitiesAndClinics();
         }
+        seedUpcomingAppointmentReminders();
     }
 
     private void seedSpecialitiesAndClinics() {
@@ -675,5 +695,34 @@ public class DatabaseInitializer implements CommandLineRunner {
         jdbcTemplate.update("INSERT INTO system_settings (key, value) VALUES ('cancellation_policy_hours', '4')");
         jdbcTemplate.update("INSERT INTO system_settings (key, value) VALUES ('video_consultation_enabled', 'true')");
         jdbcTemplate.update("INSERT INTO system_settings (key, value) VALUES ('maintenance_mode', 'false')");
+    }
+
+    /**
+     * Ensures every upcoming SCHEDULED appointment has an appointment reminder row,
+     * and marks the earliest upcoming reminder as SENT so the reminder dashboard is immediately demonstrable.
+     */
+    private void seedUpcomingAppointmentReminders() {
+        Integer existingReminders = jdbcTemplate.queryForObject("SELECT COUNT(*) FROM appointment_reminders", Integer.class);
+        if (existingReminders != null && existingReminders > 0) {
+            return;
+        }
+        jdbcTemplate.update("""
+            INSERT OR IGNORE INTO appointment_reminders
+                (appointment_id, patient_id, reminder_type, channel, scheduled_for, sent_at, status, patient_confirmation, message)
+            SELECT a.id,
+                   a.patient_id,
+                   '24H_BEFORE',
+                   'IN_APP',
+                   a.appointment_date || ' ' || a.appointment_time,
+                   CASE WHEN a.appointment_date <= date('now', '+2 days') THEN CURRENT_TIMESTAMP ELSE NULL END,
+                   CASE WHEN a.appointment_date <= date('now', '+2 days') THEN 'SENT' ELSE 'PENDING' END,
+                   'UNCONFIRMED',
+                   'Upcoming appointment with ' || u_doc.full_name || ' on ' || a.appointment_date || ' at ' || a.appointment_time || ' (' || c.name || ').'
+            FROM appointments a
+            JOIN doctor_profiles dp ON a.doctor_id = dp.id
+            JOIN users u_doc ON dp.user_id = u_doc.id
+            JOIN clinics c ON a.clinic_id = c.id
+            WHERE UPPER(a.status) = 'SCHEDULED'
+        """);
     }
 }

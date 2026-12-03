@@ -399,16 +399,31 @@ async function loadAdminAppointments() {
         </td>
         <td class="p-3.5">${a.consultation_type}</td>
         <td class="p-3.5">
-          <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-            a.status === 'Confirmed' ? 'badge-confirmed' :
-            (a.status === 'Completed' ? 'badge-completed' :
-            (a.status === 'Cancelled' ? 'badge-cancelled' : 'badge-requested'))
-          }">
-            ${a.status}
-          </span>
+          <div class="flex flex-col gap-1 items-start">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+              a.status === 'Confirmed' ? 'badge-confirmed' :
+              (a.status === 'Completed' ? 'badge-completed' :
+              (a.status === 'Cancelled' ? 'badge-cancelled' : 'badge-requested'))
+            }">
+              ${esc(a.status)}
+            </span>
+            ${a.status === 'Confirmed' && a.reminder_status ? `
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                a.reminder_confirmation === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-800' :
+                (a.reminder_status === 'SENT' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600')
+              }">
+                🔔 ${a.reminder_confirmation === 'CONFIRMED' ? 'Confirmed' : (a.reminder_status === 'SENT' ? 'Reminded' : 'Pending')}
+              </span>
+            ` : ''}
+          </div>
         </td>
-        <td class="p-3.5 max-w-xs truncate">${a.reason_for_visit}</td>
-        <td class="p-3.5 text-right whitespace-nowrap">
+        <td class="p-3.5 max-w-xs truncate">${esc(a.reason_for_visit)}</td>
+        <td class="p-3.5 text-right space-x-1 whitespace-nowrap">
+          ${a.status === 'Confirmed' ? `
+            <button onclick="adminSendReminder(${a.id})" class="px-2 py-1 text-xs font-semibold text-amber-800 bg-amber-50 hover:bg-amber-100 rounded transition">
+              🔔 Remind
+            </button>
+          ` : ''}
           ${a.status !== 'Cancelled' ? `
             <button onclick="adminCancelAppointment(${a.id})" class="px-2 py-1 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded transition">
               Cancel
@@ -433,6 +448,26 @@ async function adminCancelAppointment(aptId) {
       body: JSON.stringify({ cancellation_reason: reason, status: "Cancelled" })
     });
     showToast("Appointment cancelled by admin.", "success");
+    loadAdminAppointments();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function adminSendReminder(aptId) {
+  try {
+    const res = await apiCall(`/api/reminders/send/${aptId}`, { method: "POST" });
+    showToast(res.message || "Appointment reminder sent.", "success");
+    loadAdminAppointments();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function dispatchAdminDueReminders() {
+  try {
+    const res = await apiCall("/api/reminders/dispatch-due", { method: "POST" });
+    showToast(res.message || "Due reminders dispatched.", "success");
     loadAdminAppointments();
   } catch (err) {
     showToast(err.message, "error");

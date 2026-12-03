@@ -3,14 +3,7 @@
  * Handles authentication, routing, notifications, modals, and API calls.
  */
 
-// Auto-detect backend URL: If opened directly via file:// or via Live Server (port 5500, etc.),
-// route API requests to Spring Boot backend running on port 8000.
-const API_BASE = (() => {
-  if (typeof window !== "undefined" && (window.location.protocol === "file:" || (window.location.port && window.location.port !== "8000"))) {
-    return "http://127.0.0.1:8000";
-  }
-  return "";
-})();
+const API_BASE = "";
 
 // State
 const AppState = {
@@ -54,6 +47,18 @@ function showToast(message, type = "success") {
 }
 
 // Universal API Client
+// --- output escaping (XSS hardening) ---
+// esc: for text/content context. aq: for single-quoted string args inside inline onclick attributes.
+function esc(v) {
+  return String(v == null ? "" : v)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function aq(v) {
+  return String(v == null ? "" : v)
+    .replace(/\\/g, "\\").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
 async function apiCall(endpoint, options = {}) {
   const headers = {
     "Content-Type": "application/json",
@@ -134,7 +139,7 @@ async function initApp() {
   if (AppState.token) {
     try {
       const meRes = await apiCall("/api/auth/me");
-      AppState.currentUser = meRes.user;
+      AppState.currentUser = meRes.user || meRes;
       updateUserNavUI();
       fetchNotifications();
     } catch (e) {
@@ -474,6 +479,7 @@ async function switchDemoRole(role, password = null) {
     return;
   }
 
+  if (roleUpper === "PATIENT" && !password) password = "Patient@123";
   // Enforce password verification modal for DOCTOR and ADMIN
   if ((roleUpper === "DOCTOR" || roleUpper === "ADMIN") && !password) {
     openDemoPasswordModal(roleUpper);
@@ -685,12 +691,12 @@ function renderNotificationList() {
   }
 
   container.innerHTML = AppState.notifications.map(n => `
-    <div class="p-3 border-b border-slate-100 hover:bg-slate-50 transition cursor-pointer ${n.is_read ? 'opacity-70' : 'bg-teal-50/40 font-medium'}" onclick="markNotifRead(${n.id}, '${n.link_url || ''}')">
+    <div class="p-3 border-b border-slate-100 hover:bg-slate-50 transition cursor-pointer ${n.is_read ? 'opacity-70' : 'bg-teal-50/40 font-medium'}" onclick="markNotifRead(${n.id}, '${aq(n.target_url || n.link_url || '')}')">
       <div class="flex items-start justify-between gap-2">
-        <div class="text-xs font-semibold ${n.is_read ? 'text-slate-700' : 'text-teal-900'}">${n.title}</div>
-        <span class="text-[10px] text-slate-400 whitespace-nowrap">${n.created_at ? n.created_at.split(" ")[1]?.slice(0, 5) || '' : ''}</span>
+        <div class="text-xs font-semibold ${n.is_read ? 'text-slate-700' : 'text-teal-900'}">${esc(n.title)}</div>
+        <span class="text-[10px] text-slate-400 whitespace-nowrap">${esc(n.created_at ? n.created_at.split(" ")[1]?.slice(0, 5) || '' : '')}</span>
       </div>
-      <p class="text-xs text-slate-600 mt-1 line-clamp-2">${n.message}</p>
+      <p class="text-xs text-slate-600 mt-1 line-clamp-2">${esc(n.message)}</p>
     </div>
   `).join("");
 }

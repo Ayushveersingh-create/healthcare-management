@@ -523,15 +523,19 @@ async function loadPatientDashboard() {
   if (greetingEl) greetingEl.textContent = user.full_name.split(" ")[0];
 
   try {
-    const [aptsRes, recsRes] = await Promise.all([
+    const [aptsRes, recsRes, remRes] = await Promise.all([
       apiCall("/api/appointments/my"),
-      apiCall("/api/medical-records")
+      apiCall("/api/medical-records"),
+      apiCall("/api/reminders/my").catch(() => ({ reminders: [], summary: {} }))
     ]);
 
-    const apts = aptsRes.appointments || [];
+    const apts = Array.isArray(aptsRes) ? aptsRes : (aptsRes.appointments || []);
     const recs = recsRes.records || [];
+    const reminders = remRes.reminders || [];
 
-    const upcoming = apts.filter(a => a.status === 'Confirmed' || a.status === 'Requested');
+    const upcoming = apts
+      .filter(a => a.status === 'Confirmed' || a.status === 'Requested')
+      .sort((a, b) => `${a.appointment_date} ${a.appointment_time}`.localeCompare(`${b.appointment_date} ${b.appointment_time}`));
     const completed = apts.filter(a => a.status === 'Completed');
     const distinctDoctors = new Set(apts.map(a => a.doctor_id)).size;
 
@@ -546,6 +550,8 @@ async function loadPatientDashboard() {
     if (statRecords) statRecords.textContent = recs.length;
     if (statDoctors) statDoctors.textContent = distinctDoctors;
 
+    renderPatientRemindersPanel(reminders, remRes.summary || {});
+
     // Next Upcoming Appointment Focus Card
     const nextAptCard = document.getElementById("patient-next-appointment-card");
     if (nextAptCard) {
@@ -559,14 +565,14 @@ async function loadPatientDashboard() {
               </div>
               <div>
                 <div class="flex items-center gap-2">
-                  <h4 class="font-bold text-slate-900 text-base">${next.doctor_name}</h4>
-                  <span class="badge-confirmed px-2 py-0.5 rounded text-[11px] font-semibold">${next.status}</span>
+                  <h4 class="font-bold text-slate-900 text-base">${esc(next.doctor_name)}</h4>
+                  <span class="badge-confirmed px-2 py-0.5 rounded text-[11px] font-semibold">${esc(next.status)}</span>
                 </div>
-                <p class="text-xs font-medium text-teal-700 mt-0.5">${next.speciality} • ${next.hospital_clinic}</p>
+                <p class="text-xs font-medium text-teal-700 mt-0.5">${esc(next.speciality)} • ${esc(next.hospital_clinic)}</p>
                 <div class="mt-2 flex items-center gap-3 text-xs text-slate-600">
-                  <span class="font-semibold text-slate-800">📅 ${next.appointment_date_formatted}</span>
-                  <span class="font-semibold text-slate-800">⏰ ${next.appointment_time_12h}</span>
-                  <span class="text-slate-500">(${next.consultation_type})</span>
+                  <span class="font-semibold text-slate-800">📅 ${esc(next.appointment_date_formatted)}</span>
+                  <span class="font-semibold text-slate-800">⏰ ${esc(next.appointment_time_12h)}</span>
+                  <span class="text-slate-500">(${esc(next.consultation_type)})</span>
                 </div>
               </div>
             </div>
@@ -696,41 +702,54 @@ async function loadPatientAppointments(tab = "all") {
           </div>
           <div>
             <div class="flex items-center gap-2 flex-wrap">
-              <h4 class="font-bold text-slate-900 text-sm">${apt.doctor_name}</h4>
-              <span class="text-xs text-slate-400 font-mono">#${apt.reference_id}</span>
+              <h4 class="font-bold text-slate-900 text-sm">${esc(apt.doctor_name)}</h4>
+              <span class="text-xs text-slate-400 font-mono">#${esc(apt.reference_id)}</span>
               <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
                 apt.status === 'Confirmed' ? 'badge-confirmed' :
                 (apt.status === 'Completed' ? 'badge-completed' :
                 (apt.status === 'Cancelled' ? 'badge-cancelled' : 'badge-requested'))
               }">
-                ${apt.status}
+                ${esc(apt.status)}
               </span>
             </div>
-            <p class="text-xs text-teal-700 font-medium mt-0.5">${apt.speciality} • ${apt.hospital_clinic}</p>
+            <p class="text-xs text-teal-700 font-medium mt-0.5">${esc(apt.speciality)} • ${esc(apt.hospital_clinic)}</p>
             <div class="mt-2 flex items-center gap-4 text-xs text-slate-600">
-              <span>📅 <strong>${apt.appointment_date_formatted}</strong></span>
-              <span>⏰ <strong>${apt.appointment_time_12h}</strong></span>
-              <span>🏥 ${apt.consultation_type}</span>
+              <span>📅 <strong>${esc(apt.appointment_date_formatted)}</strong></span>
+              <span>⏰ <strong>${esc(apt.appointment_time_12h)}</strong></span>
+              <span>🏥 ${esc(apt.consultation_type)}</span>
+              ${apt.reminder_status ? `
+                <span class="px-2 py-0.5 rounded text-[10px] font-semibold ${
+                  apt.reminder_confirmation === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-800' :
+                  (apt.reminder_status === 'SENT' ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600')
+                }">
+                  🔔 ${apt.reminder_confirmation === 'CONFIRMED' ? 'Attendance Confirmed' : (apt.reminder_status === 'SENT' ? 'Reminder Sent' : 'Reminder Scheduled')}
+                </span>
+              ` : ''}
             </div>
-            <p class="text-xs text-slate-500 mt-1 italic">Reason: "${apt.reason_for_visit}"</p>
-            ${apt.cancellation_reason ? `<p class="text-xs text-rose-600 mt-1">Cancellation Reason: ${apt.cancellation_reason}</p>` : ''}
+            <p class="text-xs text-slate-500 mt-1 italic">Reason: "${esc(apt.reason_for_visit)}"</p>
+            ${apt.cancellation_reason ? `<p class="text-xs text-rose-600 mt-1">Cancellation Reason: ${esc(apt.cancellation_reason)}</p>` : ''}
           </div>
         </div>
 
         <!-- Actions -->
         <div class="flex items-center gap-2 shrink-0 flex-wrap">
+          ${(apt.status === 'Confirmed' && apt.reminder_id && apt.reminder_confirmation !== 'CONFIRMED') ? `
+            <button onclick="confirmAppointmentReminder(${apt.reminder_id})" class="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-600 rounded-lg transition">
+              ✓ Confirm Attendance
+            </button>
+          ` : ''}
           ${(apt.status === 'Confirmed' || apt.status === 'Requested') ? `
-            <button onclick="openRescheduleModal(${apt.id}, ${apt.doctor_id}, '${apt.reference_id}')" class="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+            <button onclick="openRescheduleModal(${apt.id}, ${apt.doctor_id}, '${aq(apt.reference_id)}')" class="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
               Reschedule
             </button>
-            <button onclick="openCancelAppointmentModal(${apt.id}, '${apt.reference_id}')" class="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition">
+            <button onclick="openCancelAppointmentModal(${apt.id}, '${aq(apt.reference_id)}')" class="px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition">
               Cancel
             </button>
           ` : ''}
 
           ${(apt.status === 'Completed') ? `
             ${!apt.feedback_id ? `
-              <button onclick="openFeedbackModal(${apt.id}, '${apt.doctor_name}', '${apt.reference_id}')" class="px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg transition">
+              <button onclick="openFeedbackModal(${apt.id}, '${aq(apt.doctor_name)}', '${aq(apt.reference_id)}')" class="px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg transition">
                 ★ Rate Doctor
               </button>
             ` : `
@@ -1083,7 +1102,7 @@ async function printMedicalRecord(recordId) {
 async function loadPatientProfileForm() {
   try {
     const res = await apiCall("/api/auth/me");
-    const u = res.user;
+    const u = res.user || res;
     const p = u.patient_profile || {};
 
     const f = document.getElementById("patient-profile-form");
@@ -1152,10 +1171,79 @@ async function handlePatientProfileSubmit(e) {
     showToast("Profile and vitals successfully updated.", "success");
     // Refresh user state
     const meRes = await apiCall("/api/auth/me");
-    AppState.currentUser = meRes.user;
+    AppState.currentUser = meRes.user || meRes;
     updateUserNavUI();
     if (AppState.activeRoute === "patient-dashboard") {
       loadPatientDashboard();
+    }
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+// ==================== 9. APPOINTMENT REMINDER SYSTEM ====================
+
+function renderPatientRemindersPanel(reminders, summary) {
+  const container = document.getElementById("patient-reminders-list");
+  const badge = document.getElementById("patient-reminders-summary");
+  if (!container) return;
+
+  if (badge) {
+    const total = summary.total ?? reminders.length;
+    const confirmed = summary.confirmed ?? reminders.filter(r => r.patient_confirmation === "CONFIRMED").length;
+    badge.textContent = total > 0 ? `${confirmed}/${total} Confirmed` : "No Upcoming Reminders";
+  }
+
+  if (!reminders || reminders.length === 0) {
+    container.innerHTML = `<p class="text-xs text-slate-400 py-3 text-center">No upcoming appointment reminders scheduled.</p>`;
+    return;
+  }
+
+  container.innerHTML = reminders.map(r => {
+    const isConfirmed = r.patient_confirmation === "CONFIRMED";
+    const isSent = r.status === "SENT";
+    const statusBadge = isConfirmed
+      ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">✓ Confirmed</span>`
+      : (isSent
+        ? `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800">🔔 Reminder Sent</span>`
+        : `<span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">⏳ Scheduled</span>`);
+
+    return `
+      <div class="p-3.5 rounded-lg border ${isConfirmed ? 'border-emerald-200 bg-emerald-50/30' : 'border-amber-200/80 bg-amber-50/20'} flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-xs font-bold text-slate-900">${esc(r.doctor_name)}</span>
+            <span class="text-[10px] font-mono text-slate-500">#${esc(r.reference_code)}</span>
+            ${statusBadge}
+            ${r.due_label ? `<span class="px-2 py-0.5 rounded text-[10px] font-semibold bg-teal-50 text-teal-800">${esc(r.due_label)}</span>` : ''}
+          </div>
+          <p class="text-[11px] text-slate-600 mt-1">
+            📅 <strong>${esc(r.appointment_date_formatted)}</strong> • ⏰ <strong>${esc(r.appointment_time_12h)}</strong> • ${esc(r.clinic_name)}
+          </p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          ${!isConfirmed ? `
+            <button onclick="confirmAppointmentReminder(${r.id})" class="px-3 py-1.5 text-xs font-semibold text-white bg-teal-800 hover:bg-teal-700 rounded-lg shadow-2xs transition">
+              ✓ Confirm Attendance
+            </button>
+          ` : `
+            <span class="text-[11px] font-semibold text-emerald-700">Ready for Visit</span>
+          `}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+async function confirmAppointmentReminder(reminderId) {
+  try {
+    const res = await apiCall(`/api/reminders/${reminderId}/confirm`, { method: "PUT" });
+    showToast(res.message || "Attendance confirmed!", "success");
+    fetchNotifications();
+    if (AppState.activeRoute === "patient-dashboard") {
+      loadPatientDashboard();
+    } else if (AppState.activeRoute === "patient-appointments") {
+      loadPatientAppointments();
     }
   } catch (err) {
     showToast(err.message, "error");

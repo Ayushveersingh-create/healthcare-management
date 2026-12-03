@@ -37,6 +37,43 @@ class AppointmentControllerTest {
     private JdbcTemplate jdbcTemplate;
 
     @Test
+    @DisplayName("POST /api/appointments/{id}/cancel - another patient cannot cancel (403)")
+    void testCancelForeignAppointmentForbidden() throws Exception {
+        List<Map<String, Object>> apts = jdbcTemplate.queryForList(
+                "SELECT id, patient_id FROM appointments WHERE status NOT IN ('CANCELLED','REJECTED','Cancelled','Rejected') AND status != 'COMPLETED' LIMIT 1");
+        if (apts.isEmpty()) { /* seeded DB may not have an active apt; skip */ mockMvc.perform(get("/api/appointments/slots").param("doctor_id","1").param("date","2099-01-01")).andExpect(status().isOk()); return; }
+        Long aptId = ((Number) apts.get(0).get("id")).longValue();
+        Long ownerId = ((Number) apts.get(0).get("patient_id")).longValue();
+        List<Map<String, Object>> others = jdbcTemplate.queryForList(
+                "SELECT id FROM users WHERE role = 'PATIENT' AND id != ? LIMIT 1", ownerId);
+        if (others.isEmpty()) return;
+        Long intruderId = ((Number) others.get(0).get("id")).longValue();
+        String token = JwtUtil.generateToken(intruderId, "intruder@test.local", "PATIENT");
+
+        mockMvc.perform(post("/api/appointments/" + aptId + "/cancel")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("POST /api/appointments/{id}/status - patient cannot change status (403)")
+    void testPatientCannotChangeStatus() throws Exception {
+        List<Map<String, Object>> pts = jdbcTemplate.queryForList(
+                "SELECT id FROM users WHERE role = 'PATIENT' LIMIT 1");
+        if (pts.isEmpty()) return;
+        Long pid = ((Number) pts.get(0).get("id")).longValue();
+        String token = JwtUtil.generateToken(pid, "patient@test.local", "PATIENT");
+
+        mockMvc.perform(post("/api/appointments/1/status")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"status\":\"COMPLETED\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     @DisplayName("GET /api/appointments/slots - Return slots for doctor on valid date")
     void testGetAvailableSlots() throws Exception {
         List<Map<String, Object>> docs = jdbcTemplate.queryForList("SELECT id FROM doctor_profiles LIMIT 1");
