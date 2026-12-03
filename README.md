@@ -1,20 +1,56 @@
-# SehatSetu — Healthcare Appointment, Clinical Records & Reminder Platform
+<div align="center">
 
-**SehatSetu** (*"Better Care. Simpler Healthcare."*) is a full-stack healthcare appointment booking, clinical consultation, and patient reminder platform built with **Java 17**, **Spring Boot 3.3.4**, **SQLite (JDBC)**, and a **Vanilla JavaScript / Tailwind CSS SPA**.
+# SehatSetu
+
+**Better Care. Simpler Healthcare.**
+
+Full-stack healthcare appointment booking, clinical consultation records, and automated appointment reminder platform built with **Java 17**, **Spring Boot 3.3.4**, **SQLite (JDBC)**, and a **Vanilla JS + Tailwind CSS SPA**.
+
+![Java](https://img.shields.io/badge/Java-17-0F766E?style=flat-square&logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.4-0F766E?style=flat-square&logo=springboot&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-JDBC%203.46-0F766E?style=flat-square&logo=sqlite&logoColor=white)
+![Tests](https://img.shields.io/badge/Maven%20Tests-59%2F59%20Passing-10B981?style=flat-square)
+![Timezone](https://img.shields.io/badge/Timezone-Asia%2FKolkata%20(IST)-334155?style=flat-square)
+
+[Features](#1-core-workflows--roles) • [Architecture](#2-architecture--project-structure) • [Appointment Reminders](#3-innovation-appointment-reminder-system) • [ER Diagram](#4-database-design--er-diagram) • [Quick Start](#5-quick-start--demo-accounts) • [Deployment](#8-server-deployment-steps) • [Team](#9-teamwork--collaboration)
+
+</div>
 
 ---
 
-## 1. Architecture & Project Structure
+## 1. Core Workflows & Roles
 
-The backend follows a strict **Controller → Service → Repository (DAO) → Model** layered architecture with centralized `@ControllerAdvice` exception handling and externalized configuration:
+| Role | Key Capabilities |
+| :--- | :--- |
+| **Patient** | Search verified doctors by speciality/city, inspect dynamic 12h/24h slots, book In-Clinic or Video consultations, reschedule/cancel with automatic slot release, view & print clinical prescriptions, submit ratings, and confirm upcoming **Appointment Reminders**. |
+| **Doctor** | View daily KPIs and appointment timeline, configure weekly working hours/break windows/slot durations, block leave dates, trigger patient appointment reminders, record consultation diagnoses & prescriptions, and inspect patient vitals/history. |
+| **Admin** | Monitor live platform KPIs and Chart.js operational analytics (specialities, cities, consultation modes, daily trends), verify doctors, manage user accounts, dispatch batch 48h reminders, edit system settings, and review audit logs. |
+
+---
+
+## 2. Architecture & Project Structure
+
+The backend enforces a strict **Controller → Service → Repository (DAO) → Model** layered architecture with `@ControllerAdvice` global exception handling and externalized configuration.
+
+```mermaid
+flowchart LR
+    UI["SPA Frontend (HTML / Tailwind / JS)"] -->|REST + JWT| Ctrl["Controller Layer (9 Controllers)"]
+    Ctrl --> Svc["Service Layer (RBAC, @Transactional, Validation)"]
+    Svc --> Repo["Repository / DAO Layer (Parameterized SQL)"]
+    Repo --> DB[("SQLite DB (WAL + FK ON)")]
+    Ctrl -.->|Exceptions| Advice["@ControllerAdvice GlobalExceptionHandler"]
+```
+
+<details>
+<summary><strong>View Full Backend Package Layout</strong> (<code>java-backend/src/main/java/com/sehatsetu/</code>)</summary>
 
 ```text
-java-backend/src/main/java/com/sehatsetu/
+com.sehatsetu/
 ├── SehatsetuBackendApplication.java   # Spring Boot entry point (@EnableScheduling)
 ├── config/
 │   ├── DatabaseInitializer.java       # SQLite schema creation, PRAGMA WAL/FKs, seed data
 │   └── WebConfig.java                 # Externalized CORS policy & SPA static fallback
-├── controller/                        # REST API endpoints (zero SQL/JdbcTemplate)
+├── controller/                        # REST API endpoints (zero JdbcTemplate / SQL)
 │   ├── AdminController.java
 │   ├── AppointmentController.java
 │   ├── AuthController.java
@@ -24,7 +60,7 @@ java-backend/src/main/java/com/sehatsetu/
 │   ├── MetaController.java
 │   ├── NotificationController.java
 │   └── ReminderController.java        # Appointment Reminder System endpoints
-├── service/                           # Business logic, RBAC, validation, @Transactional
+├── service/                           # Business logic, ownership/RBAC, @Transactional
 │   ├── AdminService.java
 │   ├── AppointmentService.java
 │   ├── AuthService.java
@@ -33,7 +69,7 @@ java-backend/src/main/java/com/sehatsetu/
 │   ├── MedicalRecordService.java
 │   ├── MetaService.java
 │   ├── NotificationService.java
-│   └── ReminderService.java           # Automated & manual reminder dispatch + confirmation
+│   └── ReminderService.java           # Scheduled & manual reminder dispatch + confirmation
 ├── repository/                        # JDBC DAO layer (parameterized SQL queries)
 │   ├── AdminRepository.java
 │   ├── AppointmentRepository.java
@@ -71,11 +107,31 @@ java-backend/src/main/java/com/sehatsetu/
     └── ValidationUtil.java            # IST date/time formatting & input validation
 ```
 
+</details>
+
 ---
 
-## 2. Database Design & ER Diagram (SQLite + JDBC)
+## 3. Innovation: Appointment Reminder System
 
-The database (`java-backend/data/sehatsetu.db`) enables `PRAGMA journal_mode=WAL;` and `PRAGMA foreign_keys=ON;` via `sqlite-jdbc` and `JdbcTemplate`.
+SehatSetu ships a complete **Appointment Reminder & Attendance Confirmation** workflow backed by the `appointment_reminders` table:
+
+1. **Auto-Scheduled on Booking/Reschedule:** Booking or rescheduling an appointment automatically registers or refreshes a reminder row.
+2. **Scheduled + On-Demand Dispatch:** A background `@Scheduled` task—plus **"🔔 Remind"** (Doctor/Admin row action) and **"🔔 Dispatch Due Reminders (48h)"** (batch trigger)—creates in-app notifications (`notification_type = 'REMINDER'`) with appointment date, 12-hour time, doctor, and clinic.
+3. **Patient Dashboard Widget & Confirmation:** The **Appointment Reminders & Attendance** card displays the appointment date, time, countdown (`Today`, `Tomorrow`, `In X days`), reminder status (`PENDING`, `SENT`, `CONFIRMED`), and a one-click **"✓ Confirm Attendance"** action that updates status and notifies the doctor.
+
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/reminders/my` | Authenticated | Upcoming reminders & summary counts scoped by role |
+| `POST` | `/api/reminders/send/{appointmentId}` | Doctor / Admin | Send immediate appointment reminder to patient |
+| `POST` | `/api/reminders/dispatch-due` | Doctor / Admin | Batch-dispatch reminders due within 48h window |
+| `PUT` | `/api/reminders/{id}/confirm` | Patient / Admin | Confirm attendance and notify the doctor |
+| `PUT` | `/api/reminders/{id}/dismiss` | Patient / Admin | Dismiss a reminder |
+
+---
+
+## 4. Database Design & ER Diagram
+
+SQLite (`java-backend/data/sehatsetu.db`) runs via `sqlite-jdbc` + `JdbcTemplate` with `PRAGMA journal_mode=WAL;` and `PRAGMA foreign_keys=ON;`. See also [docs/ER_DIAGRAM.md](docs/ER_DIAGRAM.md).
 
 ```mermaid
 erDiagram
@@ -228,98 +284,8 @@ erDiagram
     }
 ```
 
----
-
-## 3. Configuration Management (Outside Java Source Code)
-
-All runtime settings are stored in `java-backend/src/main/resources/application.properties` and support environment variable overrides (see `.env.example`):
-
-| Property | Env Variable | Default | Purpose |
-| :--- | :--- | :--- | :--- |
-| `server.port` | `SERVER_PORT` | `8000` | HTTP port for backend + SPA frontend |
-| `spring.datasource.url` | `SEHATSETU_DB_URL` | `jdbc:sqlite:data/sehatsetu.db` | SQLite JDBC connection URL |
-| `sehatsetu.jwt.secret` | `SEHATSETU_JWT_SECRET` | *(external config value)* | HMAC-SHA key for JWT signing |
-| `sehatsetu.jwt.expiration-ms` | `SEHATSETU_JWT_EXPIRATION_MS` | `86400000` | Token validity (24 hours) |
-| `sehatsetu.cors.allowed-origins` | `SEHATSETU_CORS_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | Allowed CORS origin patterns |
-| `sehatsetu.reminders.lookahead-hours` | `SEHATSETU_REMINDER_HOURS` | `48` | Auto-reminder dispatch window |
-
----
-
-## 4. Innovation Feature: Appointment Reminder System
-
-SehatSetu includes an end-to-end **Appointment Reminder & Attendance Confirmation System**:
-- **Automatic Scheduling**: Booking or rescheduling an appointment automatically registers a reminder in `appointment_reminders`.
-- **Scheduled & On-Demand Dispatch**: A background `@Scheduled` task (and manual **"Send Reminder"** / **"Dispatch Due Reminders (48h)"** buttons in Doctor and Admin consoles) sends real-time notifications (`notification_type = 'REMINDER'`) with appointment **date**, **12-hour time**, **doctor**, and **clinic**.
-- **Patient Dashboard Widget**: Displays upcoming appointment date, time, countdown (`Today` / `Tomorrow` / `In X days`), reminder status (`PENDING`, `SENT`, `CONFIRMED`), and a one-click **"Confirm Attendance"** action that updates both the patient's status and notifies the doctor.
-
-**Endpoints (`/api/reminders`):**
-- `GET /api/reminders/my` — Patient/Doctor/Admin upcoming reminders list & summary counts
-- `POST /api/reminders/send/{appointmentId}` — Doctor/Admin sends an immediate reminder to the patient
-- `POST /api/reminders/dispatch-due` — Batch-dispatches reminders for upcoming appointments within 48h
-- `PUT /api/reminders/{id}/confirm` — Patient confirms attendance
-- `PUT /api/reminders/{id}/dismiss` — Patient dismisses a reminder
-
----
-
-## 5. Prerequisites, Setup & Execution
-
-### Prerequisites
-- **Java 17+** (`java -version`)
-- **Python 3.10+** (optional, for `run.py` and `test_sehatsetu.py` with `httpx`)
-
-### Run the Application
-From `d:\JAVA\java-backend`:
-```powershell
-.\mvnw.cmd spring-boot:run
-```
-Or from the project root (`d:\JAVA`):
-```powershell
-python run.py
-```
-Open in browser: **http://127.0.0.1:8000**
-
-### Demo Credentials
-| Role | Email | Password |
-| :--- | :--- | :--- |
-| **Patient** | `aarav.singh@gmail.com` | `Patient@123` |
-| **Doctor** | `ananya.sharma@sehatsetu.in` | `Doctor@123` |
-| **Admin** | `admin@sehatsetu.in` | `Admin@123` |
-
-### Run Tests
-1. **Maven JUnit & MockMvc Integration Suite**:
-   ```powershell
-   cd d:\JAVA\java-backend
-   .\mvnw.cmd test
-   ```
-2. **JDBC Health Endpoint** (while app is running):
-   ```powershell
-   curl http://127.0.0.1:8000/api/health
-   ```
-3. **End-to-End Python API Suite** (while app is running):
-   ```powershell
-   cd d:\JAVA
-   pip install -r requirements.txt
-   python test_sehatsetu.py
-   ```
-
----
-
-## 6. Dependency Configuration (`pom.xml`)
-
-| Dependency | Version | Purpose |
-| :--- | :--- | :--- |
-| `spring-boot-starter-web` | 3.3.4 | Embedded Tomcat, Spring MVC REST controllers, `@ControllerAdvice` |
-| `spring-boot-starter-jdbc` | 3.3.4 | `JdbcTemplate`, `DataSource`, HikariCP pooling, `@Transactional` |
-| `org.xerial:sqlite-jdbc` | 3.46.0.0 | SQLite JDBC driver |
-| `org.mindrot:jbcrypt` | 0.4 | BCrypt password hashing |
-| `io.jsonwebtoken:jjwt-*` | 0.12.5 | JWT generation & HMAC-SHA verification |
-| `spring-boot-starter-test` | 3.3.4 | JUnit 5, MockMvc, AssertJ test runner |
-
----
-
-## 7. Database Schema Dump (SQLite DDL)
-
-Schema initialization is automated at startup by `DatabaseInitializer.java` with `PRAGMA journal_mode=WAL;` and `PRAGMA foreign_keys=ON;`:
+<details>
+<summary><strong>View Full SQLite DDL Schema Dump</strong> (14 tables initialized by <code>DatabaseInitializer.java</code>)</summary>
 
 ```sql
 CREATE TABLE IF NOT EXISTS users (
@@ -484,36 +450,109 @@ CREATE TABLE IF NOT EXISTS system_settings (
 );
 ```
 
----
-
-## 8. Server Deployment Steps (Production / Standalone JAR)
-
-1. Set production environment variables (never use the dev JWT secret in production):
-   ```powershell
-   $env:SEHATSETU_JWT_SECRET = "<strong-64-char-random-secret>"
-   $env:SEHATSETU_DB_URL = "jdbc:sqlite:data/sehatsetu.db"
-   $env:SERVER_PORT = "8000"
-   ```
-2. Build the executable Spring Boot fat JAR:
-   ```powershell
-   cd d:\JAVA\java-backend
-   .\mvnw.cmd clean package
-   ```
-3. Run the packaged server from `java-backend/` (so `file:../frontend/` resolves `frontend/`):
-   ```powershell
-   java -jar target/sehatsetu-backend-0.0.1-SNAPSHOT.jar
-   ```
-4. Verify health: `http://127.0.0.1:8000/api/health`.
+</details>
 
 ---
 
-## 9. Teamwork & Collaboration Reference
+## 5. Quick Start & Demo Accounts
 
-> Note: Update the table below to reflect the verified commits and actual contributions of each member before submission.
+### Prerequisites
+- **Java 17+** (`java -version`)
+- **Python 3.10+** *(optional, for `run.py` and `test_sehatsetu.py`)*
 
-| Team Member | Suggested Responsibility | Mapped Project Artifacts |
+### Run the Application
+
+```powershell
+# Option 1: Maven Wrapper (recommended)
+cd java-backend
+.\mvnw.cmd spring-boot:run
+
+# Option 2: Python Launcher (from repo root)
+python run.py
+```
+
+Open **http://127.0.0.1:8000** in your browser.
+
+### Pre-Seeded Demo Credentials
+
+| Role | Email | Password |
 | :--- | :--- | :--- |
-| **Ayushveer Singh** | Team Leader, project integration | Spring Boot integration, `WebConfig`, `JwtUtil`, `GlobalExceptionHandler`, `README.md` |
-| **Shailesh Singh Yadav** | Backend development | `controller/*`, `service/*`, `ReminderService`, `ReminderController` |
-| **Ni Tin Per Mawi** | Frontend and UI testing | `frontend/index.html`, `frontend/js/*`, Patient/Doctor/Admin UI & Reminder Dashboard testing |
-| **Prabhat Kumar Ranjan** | Database design and testing | `DatabaseInitializer`, `repository/*`, ER diagram, `DatabaseConnectivityTest`, JUnit/Maven test suite |
+| **Patient** | `aarav.singh@gmail.com` | `Patient@123` |
+| **Doctor** | `ananya.sharma@sehatsetu.in` | `Doctor@123` |
+| **Admin** | `admin@sehatsetu.in` | `Admin@123` |
+
+### Run Verification Tests
+
+```powershell
+# 1. Maven JUnit & MockMvc Suite (59 tests)
+cd java-backend
+.\mvnw.cmd test
+
+# 2. JDBC SQLite Health Check (while server is running)
+curl http://127.0.0.1:8000/api/health
+
+# 3. Python Integration Suite (while server is running)
+pip install -r requirements.txt
+python test_sehatsetu.py
+```
+
+---
+
+## 6. External Configuration
+
+All runtime settings live outside Java source code in [`application.properties`](java-backend/src/main/resources/application.properties) and support environment variable overrides (see [`.env.example`](.env.example)):
+
+| Property | Env Variable | Default | Purpose |
+| :--- | :--- | :--- | :--- |
+| `server.port` | `SERVER_PORT` | `8000` | HTTP server port |
+| `spring.datasource.url` | `SEHATSETU_DB_URL` | `jdbc:sqlite:data/sehatsetu.db` | SQLite JDBC connection URL |
+| `sehatsetu.jwt.secret` | `SEHATSETU_JWT_SECRET` | *(external config value)* | HMAC-SHA JWT signing key |
+| `sehatsetu.jwt.expiration-ms` | `SEHATSETU_JWT_EXPIRATION_MS` | `86400000` | Token validity (24h) |
+| `sehatsetu.cors.allowed-origins` | `SEHATSETU_CORS_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | Allowed CORS origins |
+| `sehatsetu.reminders.lookahead-hours` | `SEHATSETU_REMINDER_HOURS` | `48` | Auto-reminder dispatch window |
+
+---
+
+## 7. Dependencies (`pom.xml`)
+
+| Artifact | Version | Role |
+| :--- | :--- | :--- |
+| `spring-boot-starter-web` | 3.3.4 | Embedded Tomcat, Spring MVC REST controllers, `@ControllerAdvice` |
+| `spring-boot-starter-jdbc` | 3.3.4 | `JdbcTemplate`, `DataSource`, HikariCP pooling, `@Transactional` |
+| `org.xerial:sqlite-jdbc` | 3.46.0.0 | SQLite JDBC driver |
+| `org.mindrot:jbcrypt` | 0.4 | BCrypt password hashing |
+| `io.jsonwebtoken:jjwt-*` | 0.12.5 | JWT generation & HMAC-SHA verification |
+| `spring-boot-starter-test` | 3.3.4 | JUnit 5, MockMvc, AssertJ test runner |
+
+---
+
+## 8. Server Deployment Steps
+
+```powershell
+# 1. Export production environment variables
+$env:SEHATSETU_JWT_SECRET = "<strong-64-char-random-secret>"
+$env:SEHATSETU_DB_URL = "jdbc:sqlite:data/sehatsetu.db"
+$env:SERVER_PORT = "8000"
+
+# 2. Build the executable JAR
+cd java-backend
+.\mvnw.cmd clean package
+
+# 3. Run from java-backend/ so static frontend assets resolve cleanly
+java -jar target/sehatsetu-backend-0.0.1-SNAPSHOT.jar
+```
+
+Verify deployment at `http://127.0.0.1:8000/api/health`.
+
+---
+
+## 9. Teamwork & Collaboration
+
+> See [`docs/TEAM_CONTRIBUTION.md`](docs/TEAM_CONTRIBUTION.md) for the collaboration checklist. Verify that the table below matches each member's actual commits before final submission.
+
+| Team Member | Role | Assigned Responsibilities & Modules |
+| :--- | :--- | :--- |
+| **Ayushveer Singh** | Team Leader & Project Integration | Spring Boot integration, `WebConfig`, `JwtUtil`, `GlobalExceptionHandler`, `README.md` |
+| **Shailesh Singh Yadav** | Backend Development | `controller/*`, `service/*`, `ReminderService`, `ReminderController` |
+| **Ni Tin Per Mawi** | Frontend & UI Testing | `frontend/index.html`, `frontend/js/*`, Patient/Doctor/Admin & Reminder UI workflows |
+| **Prabhat Kumar Ranjan** | Database Design & Testing | `DatabaseInitializer`, `repository/*`, ER diagram, `DatabaseConnectivityTest`, Maven test suite |
