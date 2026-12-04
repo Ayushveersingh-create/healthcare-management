@@ -463,12 +463,13 @@ CREATE TABLE IF NOT EXISTS system_settings (
 ### Run the Application
 
 ```powershell
-# Option 1: Maven Wrapper (recommended)
+# Option 1: Python Launcher (auto-generates an ephemeral local JWT secret if unset)
+python run.py
+
+# Option 2: Maven Wrapper (requires SEHATSETU_JWT_SECRET >= 32 chars)
+$env:SEHATSETU_JWT_SECRET = "replace_with_a_strong_32_plus_char_secret"
 cd java-backend
 .\mvnw.cmd spring-boot:run
-
-# Option 2: Python Launcher (from repo root)
-python run.py
 ```
 
 Open **http://127.0.0.1:8000** in your browser.
@@ -506,7 +507,7 @@ All runtime settings live outside Java source code in [`application.properties`]
 | :--- | :--- | :--- | :--- |
 | `server.port` | `SERVER_PORT` | `8000` | HTTP server port |
 | `spring.datasource.url` | `SEHATSETU_DB_URL` | `jdbc:sqlite:data/sehatsetu.db` | SQLite JDBC connection URL |
-| `sehatsetu.jwt.secret` | `SEHATSETU_JWT_SECRET` | *(external config value)* | HMAC-SHA JWT signing key |
+| `sehatsetu.jwt.secret` | `SEHATSETU_JWT_SECRET` | *(required from env)* | HMAC-SHA JWT signing key (min 32 chars) |
 | `sehatsetu.jwt.expiration-ms` | `SEHATSETU_JWT_EXPIRATION_MS` | `86400000` | Token validity (24h) |
 | `sehatsetu.cors.allowed-origins` | `SEHATSETU_CORS_ORIGINS` | `http://localhost:*,http://127.0.0.1:*` | Allowed CORS origins |
 | `sehatsetu.reminders.lookahead-hours` | `SEHATSETU_REMINDER_HOURS` | `48` | Auto-reminder dispatch window |
